@@ -69,6 +69,28 @@ source_of() {
   echo "$stamp" > "$dir/.git/um-stamp"
 }
 
+# Mesa 26.3 wants a newer libdrm and wayland-protocols than Linux Mint 22 /
+# Ubuntu 24.04 ship. Build just those two into deps/sysroot when too old, so
+# the system packages are left alone.
+export PKG_CONFIG_PATH=$deps/sysroot/lib/pkgconfig:$deps/sysroot/share/pkgconfig${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}
+sysroot_deps() {
+  local meson=$deps/venv/bin/meson
+  if ! pkg-config --exists "libdrm >= 2.4.133" "libdrm_amdgpu >= 2.4.133"; then
+    echo "building libdrm 2.4.133 (system one is too old)"
+    rm -rf "$deps/libdrm"
+    logged libdrm git clone -q --depth 1 --branch libdrm-2.4.133 https://gitlab.freedesktop.org/mesa/libdrm.git "$deps/libdrm"
+    logged libdrm "$meson" setup "$deps/libdrm/build" "$deps/libdrm" --prefix "$deps/sysroot" --libdir lib --buildtype release
+    logged libdrm "$meson" install -C "$deps/libdrm/build"
+  fi
+  if ! pkg-config --exists "wayland-protocols >= 1.49"; then
+    echo "building wayland-protocols 1.49 (system one is too old)"
+    rm -rf "$deps/wayland-protocols"
+    logged wayland-protocols git clone -q --depth 1 --branch 1.49 https://gitlab.freedesktop.org/wayland/wayland-protocols.git "$deps/wayland-protocols"
+    logged wayland-protocols "$meson" setup "$deps/wayland-protocols/build" "$deps/wayland-protocols" --prefix "$deps/sysroot" -Dtests=false
+    logged wayland-protocols "$meson" install -C "$deps/wayland-protocols/build"
+  fi
+}
+
 step_tools() {
   local missing=() pc=() need_mesa_deps=0 step
   for t in git curl unzip tar xz python3 pkg-config ninja glslangValidator clang-cl lld-link llvm-lib x86_64-w64-mingw32-gcc x86_64-w64-mingw32-g++ x86_64-w64-mingw32-strip widl cargo rustup make flex bison systemd-run unshare; do
@@ -77,11 +99,27 @@ step_tools() {
   if [ -z "${PROTON_DIR:-}" ]; then
     command -v wine >/dev/null || missing+=(wine)
   fi
-  if (( ${#missing[@]} )); then echo "install first: ${missing[*]}"; exit 1; fi
+  if (( ${#missing[@]} )); then
+    echo "install first: ${missing[*]}"
+    if [ -f /etc/debian_version ]; then echo "  Mint/Ubuntu/Debian: run ./mint-deps.sh (installs everything below with apt)"; fi
+    exit 1
+  fi
   for step in "$@"; do
     if [ "$step" = mesa ]; then need_mesa_deps=1; fi
+    if [ "$step" = vkd3d ] && ! x86_64-w64-mingw32-gcc -v 2>&1 | grep -q 'Thread model: posix'; then
+      echo "mingw-w64 must use the posix thread model. On Mint/Ubuntu/Debian:"
+      echo "  sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix"
+      echo "  sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix"
+      exit 1
+    fi
   done
+  mkdir -p "$deps"
+  if ! "$deps/venv/bin/meson" --version >/dev/null 2>&1; then
+    python3 -m venv --clear "$deps/venv"
+    "$deps/venv/bin/pip" install -q --disable-pip-version-check meson mako pyyaml packaging
+  fi
   if (( need_mesa_deps )); then
+    sysroot_deps
     for p in "libdrm >= 2.4.133" "libdrm_amdgpu >= 2.4.133" xcb xcb-randr x11-xcb \
              "xcb-dri3 >= 1.13" "xcb-present >= 1.13" xcb-shm xcb-sync "xshmfence >= 1.1" xcb-xfixes \
              "xrandr >= 1.3" "wayland-client >= 1.18" "wayland-server >= 1.18" \
@@ -95,10 +133,6 @@ step_tools() {
       echo "  Arch/CachyOS:    libdrm libxcb libx11 libxrandr libxshmfence wayland wayland-protocols"
       exit 1
     fi
-  fi
-  if ! "$deps/venv/bin/meson" --version >/dev/null 2>&1; then
-    python3 -m venv --clear "$deps/venv"
-    "$deps/venv/bin/pip" install -q --disable-pip-version-check meson mako pyyaml packaging
   fi
 }
 
@@ -128,8 +162,11 @@ step_dlls() {
 step_mesa() {
   source_of mesa "${MESA[@]}"
   local b=$deps/mesa/build
+  local rpath=()
+  # a libdrm built into deps/sysroot has to be found at run time too
+  if [ -f "$deps/sysroot/lib/libdrm_amdgpu.so" ]; then rpath=("-Dc_link_args=-Wl,-rpath,$deps/sysroot/lib" "-Dcpp_link_args=-Wl,-rpath,$deps/sysroot/lib"); fi
   if [ ! -f "$b/build.ninja" ]; then
-    logged mesa meson setup "$b" "$deps/mesa" --prefix "$deps/mesa-inst" --buildtype release -Db_ndebug=true \
+    logged mesa meson setup "$b" "$deps/mesa" --prefix "$deps/mesa-inst" --buildtype release -Db_ndebug=true ${rpath[@]+"${rpath[@]}"} \
       -Dvulkan-drivers=amd -Dgallium-drivers= -Dplatforms=x11,wayland -Dllvm=disabled \
       -Dgles1=disabled -Dgles2=disabled -Dopengl=false -Dgbm=disabled -Dglx=disabled -Degl=disabled \
       -Dvideo-codecs= -Dvulkan-layers= -Dtools=

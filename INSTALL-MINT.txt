@@ -1,0 +1,61 @@
+VIctory xmem on Linux Mint - setup instructions
+===============================================
+
+Written for Mint 22.x (Ubuntu 24.04 base). Not yet tested on a Mint machine,
+so expect to fix a small thing or two. Logs for every build are in deps/<name>.log.
+
+WHAT YOU NEED
+- An AMD graphics card (Nvidia and Intel will not work).
+- Kernel 6.13 or newer for RX 9000 cards. Mint 22 ships 6.8: open Update Manager,
+  View > Linux kernels, and install a newer one. RX 7000 and older are fine on 6.8.
+- 16 GB RAM or more, about 30 GB free disk.
+- Your own dump of the game. None is included.
+
+STEPS
+1. Clone and make the scripts executable:
+
+     git clone https://github.com/PigeonBoi69/VIctory-xmem
+     cd VIctory-xmem
+     chmod +x *.sh tools/*.sh
+
+   (If the repo is private, git will ask you to log in. Use a personal access
+   token as the password, or run "gh auth login" first.)
+
+2. Install the dependencies (asks for your sudo password):
+
+     ./mint-deps.sh
+
+3. Download GE-Proton (the .tar.gz, not the source code) from
+   https://github.com/GloriousEggroll/proton-ge-custom/releases
+   and unpack it into ~/.local/share/Steam/compatibilitytools.d/
+   so that this file exists:
+   ~/.local/share/Steam/compatibilitytools.d/GE-Proton<version>/files/bin/wine
+   (Create the folder first if it is missing: mkdir -p ~/.local/share/Steam/compatibilitytools.d)
+   Do not use "apt install wine": Mint's Wine 9 is too old.
+
+4. Close the terminal and open a new one, then build. This takes a long time:
+
+     cd VIctory-xmem
+     ./setup.sh
+
+5. Tell it where your game dump is, then prepare shaders and play:
+
+     echo 'GAME=/path/to/your/dump' > run.conf
+     ./run.sh shaders
+     ./run.sh play
+
+   The first "play" spends several minutes preparing about 6 GiB of cache.
+   Run it from your normal desktop session, not over ssh or sudo.
+
+IF SOMETHING FAILS
+- "unshare: write failed /proc/self/uid_map": Ubuntu blocks user namespaces. Run:
+     echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-userns.conf
+     sudo sysctl --system
+- clang-cl or widl not found: find them with
+     ls /usr/lib/llvm-*/bin | grep clang-cl
+     find /usr -name widl
+  and add their folder to PATH.
+- "install first: ..." from setup.sh: run ./mint-deps.sh again.
+- Less than 12 GiB of free RAM makes the game stutter. Close other programs, or
+  put KEEP_FREE=4096 in run.conf.
+- Other settings (resolution, fullscreen, FSR 4) are listed in README.md.

@@ -69,6 +69,16 @@ if [ "$mode" = play ] && (( cap < ${WANT_RAM:-12288} )); then
   ps -eo rss=,comm= --sort=-rss | head -5 | awk '{printf "         %6d MiB  %s\n", $1/1024, $2}'
 fi
 cd "$root"
+if ! unshare -rnm true 2>/dev/null; then
+  echo "this system blocks unprivileged user namespaces (Ubuntu 24.04 / Linux Mint 22 do by default)."
+  echo "allow them once with:"
+  echo "  echo 'kernel.apparmor_restrict_unprivileged_userns=0' | sudo tee /etc/sysctl.d/60-userns.conf && sudo sysctl --system"
+  exit 1
+fi
+if ! systemctl --user show-environment >/dev/null 2>&1; then
+  echo "no systemd user session: run this from a normal desktop login (not su/sudo/ssh without a session)."
+  exit 1
+fi
 case "$mode" in
   shaders) args=(shaders "$(win "$GAME/shaders.rpf")");;
   warm) args=(warm --used);;

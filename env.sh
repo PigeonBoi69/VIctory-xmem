@@ -1,6 +1,13 @@
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 [ -f "$root/run.conf" ] && source "$root/run.conf"
 state=$root/local
+# Debian/Ubuntu/Mint keep clang-cl, lld-link, llvm-lib and widl in versioned
+# directories that are not on PATH. Append them (the system PATH still wins).
+for d in $(ls -d /usr/lib/llvm-*/bin 2>/dev/null | sort -rV) /usr/lib/wine /usr/lib/x86_64-linux-gnu/wine /usr/lib/wine-development; do
+  if [ -d "$d" ]; then PATH=$PATH:$d; fi
+done
+if [ -d "$HOME/.cargo/bin" ]; then PATH=$HOME/.cargo/bin:$PATH; fi
+export PATH
 export WINEPREFIX=$state/prefix
 export WINEDEBUG=${WINEDEBUG:--all}
 export WINEFSYNC=${WINEFSYNC:-1}
