@@ -5,7 +5,9 @@ set -euo pipefail
 
 if ! command -v apt-get >/dev/null; then echo "this script is for apt-based systems"; exit 1; fi
 
-sudo apt-get update
+# A broken third-party repo (e.g. an unsigned Spotify key) makes update return an
+# error even though the Ubuntu/Mint lists refreshed fine, so don't stop on it.
+sudo apt-get update || echo "warning: apt update had errors (see above); continuing"
 sudo apt-get install -y \
   git curl unzip tar xz-utils make flex bison pkg-config ninja-build \
   python3 python3-venv python3-pip \
